@@ -6,6 +6,7 @@ import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
 import 'dart:math';
+import 'quest_walk.dart';
 import 'firebase_options.dart';
 
 void main() async {
@@ -123,117 +124,202 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _passwordController = TextEditingController();
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final GoogleSignIn _googleSignIn = GoogleSignIn();
+  
+  final GoogleSignIn _googleSignIn = GoogleSignIn(
+    scopes: ['email', 'profile'],
+    clientId: 'Klien ID',
+  );
 
-  // --- Fungsi Sign Up ---
-Future<void> _signUpWithEmail() async {
-  setState(() => isLoading = true);
-  try {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
-    final name = _nameController.text.trim();
+  // --- Fungsi Sign Up dengan Email Verifikasi ---
+  Future<void> _signUpWithEmail() async {
+    setState(() => isLoading = true);
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text.trim();
+      final name = _nameController.text.trim();
 
-    if (email.isEmpty || password.isEmpty || name.isEmpty) {
-      _showErrorDialog('Data Tidak Lengkap', 'Harap isi semua field!');
-      setState(() => isLoading = false);
-      return;
+      if (email.isEmpty || password.isEmpty || name.isEmpty) {
+        _showErrorDialog('Data Tidak Lengkap', 'Harap isi semua field!');
+        setState(() => isLoading = false);
+        return;
+      }
+
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      final user = credential.user!;
+
+      await user.updateDisplayName(name);
+
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'displayName': name,
+        'email': email,
+        'rank': 'E - Awakening',
+        'level': 1,
+        'currentExp': 0,
+        'expToNextLevel': 100,
+        'totalExp': 0,
+        'streak': 0,
+        'restModeActive': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      await user.sendEmailVerification();
+
+      _showInfoDialog(
+        'Verifikasi Email',
+        'Pendaftaran berhasil! ✨\n\n'
+        'Tautan verifikasi telah dikirim ke:\n'
+        '$email\n\n'
+        'Silakan cek kotak masuk email Anda (termasuk folder Spam)\n'
+        'untuk mengaktifkan akun FitTask Anda.\n\n'
+        'Setelah verifikasi, silakan login kembali.',
+      );
+
+      _emailController.clear();
+      _passwordController.clear();
+      _nameController.clear();
+
+    } on FirebaseAuthException catch (e) {
+      String message = 'Terjadi kesalahan.';
+      if (e.code == 'email-already-in-use') {
+        message = 'Email ini sudah digunakan. Silakan gunakan email lain atau login.';
+      } else if (e.code == 'weak-password') {
+        message = 'Password terlalu lemah. Gunakan minimal 6 karakter.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Format email tidak valid.';
+      } else {
+        message = e.message ?? 'Gagal mendaftar.';
+      }
+      _showErrorDialog('Sign Up Gagal', message);
+    } catch (e) {
+      _showErrorDialog('Error', e.toString());
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
-
-    final credential = await _auth.createUserWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
-    final user = credential.user!;
-
-    await user.updateDisplayName(name);
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-      'displayName': name,
-      'email': email,
-      'rank': 'E - Awakening',
-      'level': 1,
-      'currentExp': 0,
-      'expToNextLevel': 100,
-      'totalExp': 0,
-      'streak': 0,
-      'restModeActive': false,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    _navigateToHome(user.uid, name);
-  } on FirebaseAuthException catch (e) {
-    String message = 'Terjadi kesalahan.';
-    if (e.code == 'email-already-in-use') {
-      message = 'Email ini sudah digunakan. Silakan gunakan email lain atau login.';
-    } else if (e.code == 'weak-password') {
-      message = 'Password terlalu lemah. Gunakan minimal 6 karakter.';
-    } else if (e.code == 'invalid-email') {
-      message = 'Format email tidak valid.';
-    } else {
-      message = e.message ?? 'Gagal mendaftar.';
-    }
-    _showErrorDialog('Sign Up Gagal', message);
-  } catch (e) {
-    _showErrorDialog('Error', e.toString());
-  } finally {
-    setState(() => isLoading = false);
   }
-}
 
   // --- Fungsi Login Email ---
   Future<void> _signInWithEmail() async {
-  setState(() => isLoading = true);
-  try {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+    setState(() => isLoading = true);
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text.trim();
 
-    if (email.isEmpty || password.isEmpty) {
-      _showErrorDialog('Data Tidak Lengkap', 'Harap isi email dan password!');
-      setState(() => isLoading = false);
+      if (email.isEmpty || password.isEmpty) {
+        _showErrorDialog('Data Tidak Lengkap', 'Harap isi email dan password!');
+        setState(() => isLoading = false);
+        return;
+      }
+
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      final user = credential.user!;
+
+      if (!user.emailVerified) {
+        await user.sendEmailVerification();
+        await _auth.signOut();
+        _showInfoDialog(
+          'Email Belum Diverifikasi',
+          'Email Anda belum diverifikasi.\n\n'
+          'Kami telah mengirim ulang tautan verifikasi ke:\n'
+          '$email\n\n'
+          'Silakan cek kotak masuk Anda (termasuk folder Spam).',
+        );
+        setState(() => isLoading = false);
+        return;
+      }
+
+      String displayName = user.displayName ?? 'Hunter';
+      try {
+        final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+        if (doc.exists) {
+          displayName = doc.data()?['displayName'] ?? displayName;
+        }
+      } catch (e) {
+        // ignore
+      }
+      
+      _navigateToHome(user.uid, displayName);
+    } on FirebaseAuthException catch (e) {
+      String message = 'Terjadi kesalahan.';
+      if (e.code == 'user-not-found') {
+        message = 'Akun dengan email ini tidak ditemukan.';
+      } else if (e.code == 'wrong-password') {
+        message = 'Password salah. Silakan coba lagi.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Format email tidak valid.';
+      } else if (e.code == 'user-disabled') {
+        message = 'Akun ini telah dinonaktifkan.';
+      } else {
+        message = e.message ?? 'Gagal login.';
+      }
+      _showErrorDialog('Login Gagal', message);
+    } catch (e) {
+      _showErrorDialog('Error', e.toString());
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  // --- Fungsi Reset Password (Lupa Password) ---
+  Future<void> _resetPassword() async {
+    final email = _emailController.text.trim();
+    
+    if (email.isEmpty) {
+      _showErrorDialog('Email Kosong', 'Masukkan alamat email Anda terlebih dahulu.');
       return;
     }
 
-    final credential = await _auth.signInWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
-    final user = credential.user!;
-    final displayName = user.displayName ?? 'Hunter';
-    _navigateToHome(user.uid, displayName);
-  } on FirebaseAuthException catch (e) {
-    String message = 'Terjadi kesalahan.';
-    if (e.code == 'user-not-found') {
-      message = 'Akun dengan email ini tidak ditemukan.';
-    } else if (e.code == 'wrong-password') {
-      message = 'Password salah. Silakan coba lagi.';
-    } else if (e.code == 'invalid-email') {
-      message = 'Format email tidak valid.';
-    } else {
-      message = e.message ?? 'Gagal login.';
+    setState(() => isLoading = true);
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
+      _showInfoDialog(
+        'Reset Password',
+        'Tautan reset password telah dikirim ke:\n'
+        '$email\n\n'
+        'Silakan cek kotak masuk email Anda (termasuk folder Spam)\n'
+        'untuk membuat password baru.',
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Terjadi kesalahan.';
+      if (e.code == 'user-not-found') {
+        message = 'Tidak ada akun dengan email ini.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Format email tidak valid.';
+      } else {
+        message = e.message ?? 'Gagal mengirim email reset password.';
+      }
+      _showErrorDialog('Reset Password Gagal', message);
+    } catch (e) {
+      _showErrorDialog('Error', e.toString());
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
-    _showErrorDialog('Login Gagal', message);
-  } catch (e) {
-    _showErrorDialog('Error', e.toString());
-  } finally {
-    setState(() => isLoading = false);
   }
-}
+
   // --- Fungsi Google Sign-In ---
   Future<void> _signInWithGoogle() async {
+    if (!mounted) return;
     setState(() => isLoading = true);
     try {
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
       if (googleUser == null) {
-        setState(() => isLoading = false);
+        if (mounted) setState(() => isLoading = false);
         return;
       }
+
       final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
       final credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
+
       final UserCredential userCred = await _auth.signInWithCredential(credential);
-      final user = userCred.user!;
+      final User user = userCred.user!;
 
       final docRef = FirebaseFirestore.instance.collection('users').doc(user.uid);
       final doc = await docRef.get();
@@ -254,17 +340,31 @@ Future<void> _signUpWithEmail() async {
       }
 
       String displayName = user.displayName ?? 'Hunter';
-      // Ambil dari Firestore jika ada
       if (doc.exists) {
         displayName = doc.data()?['displayName'] ?? displayName;
       }
-      _navigateToHome(user.uid, displayName);
+
+      if (mounted) {
+        _navigateToHome(user.uid, displayName);
+      }
     } on FirebaseAuthException catch (e) {
-      _showErrorDialog('Google Sign-In Gagal', 'Google Sign-In gagal: ${e.message ?? 'Terjadi kesalahan.'}');
+      if (mounted) {
+        String message = 'Terjadi kesalahan autentikasi.';
+        if (e.code == 'account-exists-with-different-credential') {
+          message = 'Akun dengan email ini sudah terdaftar dengan metode lain.';
+        } else if (e.code == 'invalid-credential') {
+          message = 'Kredensial tidak valid. Coba lagi.';
+        } else {
+          message = e.message ?? 'Gagal login dengan Google.';
+        }
+        _showErrorDialog('Google Sign-In Gagal', message);
+      }
     } catch (e) {
-      _showErrorDialog('Google Sign-In gagal:' ,e.toString());
+      if (mounted) {
+        _showErrorDialog('Google Sign-In Gagal', e.toString());
+      }
     } finally {
-      setState(() => isLoading = false);
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
@@ -280,31 +380,65 @@ Future<void> _signUpWithEmail() async {
 
   // --- Dialog Error ---
   void _showErrorDialog(String title, String message) {
-  showDialog(
-    context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: Colors.black87,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Colors.redAccent, width: 1),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
-      ),
-      content: Text(
-        message,
-        style: const TextStyle(color: Colors.white),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('OK', style: TextStyle(color: Color(0xFF10B981))),
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.black87,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Colors.redAccent, width: 1),
         ),
-      ],
-    ),
-  );
-} 
+        title: Text(
+          title,
+          style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(color: Colors.white),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK', style: TextStyle(color: Color(0xFF10B981))),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- Dialog Informasi ---
+  void _showInfoDialog(String title, String message) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.black87,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFF10B981), width: 1),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(color: Colors.white),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              if (!isLoginMode) {
+                setState(() => isLoginMode = true);
+              }
+            },
+            child: const Text('OK', style: TextStyle(color: Color(0xFF10B981))),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -332,6 +466,7 @@ Future<void> _signUpWithEmail() async {
                 ),
                 const SizedBox(height: 40),
 
+                // Field Nama (hanya saat Sign Up)
                 if (!isLoginMode) ...[
                   _buildTextField(
                     controller: _nameController,
@@ -341,20 +476,42 @@ Future<void> _signUpWithEmail() async {
                   const SizedBox(height: 15),
                 ],
 
+                // Field Email
                 _buildTextField(
                   controller: _emailController,
                   icon: Icons.email,
                   hint: "Email Address",
                 ),
                 const SizedBox(height: 15),
+
+                // Field Password (hanya muncul di mode Login, saat Sign Up password tetap ada)
                 _buildTextField(
                   controller: _passwordController,
                   icon: Icons.lock,
                   hint: "Password",
                   isPassword: true,
                 ),
-                const SizedBox(height: 30),
+                const SizedBox(height: 8),
 
+                // Tombol Lupa Password (hanya di mode Login)
+                if (isLoginMode) ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: isLoading ? null : _resetPassword,
+                      child: const Text(
+                        'Forgot Password?',
+                        style: TextStyle(
+                          color: Color(0xFF10B981),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+
+                // Tombol Aksi
                 isLoading
                     ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
                     : ElevatedButton(
@@ -377,6 +534,7 @@ Future<void> _signUpWithEmail() async {
                       ),
                 const SizedBox(height: 20),
 
+                // Toggle Login / Sign Up
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -391,6 +549,8 @@ Future<void> _signUpWithEmail() async {
                   ],
                 ),
                 const SizedBox(height: 40),
+                
+                // Divider OR
                 const Row(
                   children: [
                     Expanded(child: Divider(color: Colors.white24)),
@@ -400,37 +560,19 @@ Future<void> _signUpWithEmail() async {
                 ),
                 const SizedBox(height: 25),
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: isLoading ? null : _signInWithGoogle,
-                        icon: const Icon(Icons.g_mobiledata, color: Colors.white, size: 28),
-                        label: const Text("Google", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFdb4437),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
+                // Tombol Google Full Width
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: isLoading ? null : _signInWithGoogle,
+                    icon: const Icon(Icons.g_mobiledata, color: Colors.white, size: 28),
+                    label: const Text("Google", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFdb4437),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          _showErrorDialog('Facebook Sign-In belum diimplementasikan.',e.toString());
-                        },
-                        icon: const Icon(Icons.facebook, color: Colors.white, size: 28),
-                        label: const Text("Facebook", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF4267B2),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -464,71 +606,6 @@ Future<void> _signUpWithEmail() async {
         hintStyle: const TextStyle(color: Colors.white30),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF10B981))),
-      ),
-    );
-  }
-}
-
-// ==================== 3. LOADING SCREEN ====================
-class LoadingScreen extends StatefulWidget {
-  const LoadingScreen({super.key});
-
-  @override
-  State<LoadingScreen> createState() => _LoadingScreenState();
-}
-
-class _LoadingScreenState extends State<LoadingScreen> {
-  double progress = 0.0;
-  String logMessage = "Establishing Neural Link...";
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _startHUD();
-  }
-
-  void _startHUD() {
-    List<String> logs = ["Establishing Neural Link...", "Validating Hunter Credentials...", "Syncing with Cloud...", "System Ready."];
-    int logIdx = 0;
-    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
-      if (progress < 1.0) {
-        setState(() {
-          progress += 0.03;
-          if (progress >= (logIdx + 1) * 0.25 && logIdx < logs.length - 1) {
-            logIdx++;
-            logMessage = logs[logIdx];
-          }
-        });
-      } else {
-        timer.cancel();
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const HomeScreen(uid: 'dummy', displayName: 'Hunter')));
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 50),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("INITIALIZING SYSTEM...", style: TextStyle(color: Color(0xFF10B981), letterSpacing: 4, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 25),
-            LinearProgressIndicator(value: progress, minHeight: 10, backgroundColor: Colors.white10, color: const Color(0xFF10B981)),
-            const SizedBox(height: 20),
-            Text(logMessage, style: const TextStyle(color: Colors.white38, fontStyle: FontStyle.italic, fontSize: 13)),
-          ],
-        ),
       ),
     );
   }
@@ -616,7 +693,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> triggerSystemMessage() async {
     setState(() => isAiLoading = true);
     try {
-      const apiKey = 'KASIH API';
+      const apiKey = 'API KEY';
       final model = GenerativeModel(model: 'gemini-1.5-flash', apiKey: apiKey);
       final prompt = "Kamu adalah 'The System', AI pengawas RPG. Berikan 1 pesan peringatan/motivasi singkat untuk Hunter $playerName. Maks 2 kalimat.";
       final response = await model.generateContent([Content.text(prompt)]);
@@ -676,29 +753,49 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void completeQuest(int index) {
-    if (!dailyQuests[index]["isDone"]) {
-      if (index == 2) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => PlankQuestScreen(
-              onSuccess: () {
-                setState(() {
-                  dailyQuests[index]["isDone"] = true;
-                  addExp(dailyQuests[index]["exp"] as int);
-                });
-              },
-            ),
+  if (!dailyQuests[index]["isDone"]) {
+    if (index == 0) {
+      // Walking Quest - navigasi ke halaman pedometer
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => QuestWalkScreen(
+            uid: widget.uid,
+            targetSteps: 5000, // target langkah
+            expReward: 50, // EXP reward
+            onSuccess: () {
+              setState(() {
+                dailyQuests[index]["isDone"] = true;
+                addExp(dailyQuests[index]["exp"] as int);
+              });
+            },
           ),
-        );
-      } else {
-        setState(() {
-          dailyQuests[index]["isDone"] = true;
-          addExp(dailyQuests[index]["exp"] as int);
-        });
-      }
+        ),
+      );
+    } else if (index == 2) {
+      // Plank Quest
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => PlankQuestScreen(
+            onSuccess: () {
+              setState(() {
+                dailyQuests[index]["isDone"] = true;
+                addExp(dailyQuests[index]["exp"] as int);
+              });
+            },
+          ),
+        ),
+      );
+    } else {
+      // Quest lain (Hydration dll)
+      setState(() {
+        dailyQuests[index]["isDone"] = true;
+        addExp(dailyQuests[index]["exp"] as int);
+      });
     }
   }
+}
 
   @override
   Widget build(BuildContext context) {
