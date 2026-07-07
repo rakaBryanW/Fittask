@@ -127,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
   
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: ['email', 'profile'],
-    clientId: 'Klien ID',
+    clientId: 'Clinet ID',
   );
 
   // --- Fungsi Sign Up dengan Email Verifikasi ---
@@ -755,23 +755,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void completeQuest(int index) {
   if (!dailyQuests[index]["isDone"]) {
     if (index == 0) {
-      // Walking Quest - navigasi ke halaman pedometer
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => QuestWalkScreen(
-            uid: widget.uid,
-            targetSteps: 5000, // target langkah
-            expReward: 50, // EXP reward
-            onSuccess: () {
-              setState(() {
-                dailyQuests[index]["isDone"] = true;
-                addExp(dailyQuests[index]["exp"] as int);
-              });
-            },
-          ),
-        ),
-      );
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => QuestWalkScreen(
+        uid: widget.uid,
+        targetSteps: 5000,
+        expReward: 50,
+        questId: 'walking',
+        onSuccess: () {
+          setState(() {
+            dailyQuests[index]["isDone"] = true;
+            addExp(dailyQuests[index]["exp"] as int);
+          });
+        },
+      ),
+    ),
+  );
+
     } else if (index == 2) {
       // Plank Quest
       Navigator.push(
@@ -894,20 +895,65 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             trailing: isDone
-                                ? const Icon(Icons.check_circle, color: Colors.green)
-                                : ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: index == 2 ? Colors.redAccent : const Color(0xFF10B981),
-                                    ),
-                                    onPressed: () => completeQuest(index),
-                                    child: Text(
-                                      index == 2 ? "Mulai Plank" : "Selesaikan",
-                                      style: TextStyle(
-                                        color: index == 2 ? Colors.white : Colors.black,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
+    ? const Icon(Icons.check_circle, color: Colors.green)
+    : ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: index == 0 
+              ? Colors.blue // warna untuk tombol Detail
+              : (index == 2 ? Colors.redAccent : const Color(0xFF10B981)),
+        ),
+        onPressed: () {
+          if (index == 0) {
+            // Walking Quest -> buka halaman detail
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => QuestWalkScreen(
+                  uid: widget.uid,
+                  targetSteps: 5000,
+                  expReward: 50,
+                  questId: 'walking',
+                  onSuccess: () {
+                    // Dipanggil saat quest selesai di dalam QuestWalkScreen
+                    setState(() {
+                      dailyQuests[index]["isDone"] = true;
+                      addExp(dailyQuests[index]["exp"] as int);
+                    });
+                  },
+                ),
+              ),
+            );
+          } else if (index == 2) {
+            // Plank Quest
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => PlankQuestScreen(
+                  onSuccess: () {
+                    setState(() {
+                      dailyQuests[index]["isDone"] = true;
+                      addExp(dailyQuests[index]["exp"] as int);
+                    });
+                  },
+                ),
+              ),
+            );
+          } else {
+            // Quest lain langsung selesai
+            setState(() {
+              dailyQuests[index]["isDone"] = true;
+              addExp(dailyQuests[index]["exp"] as int);
+            });
+          }
+        },
+        child: Text(
+          index == 0 ? "Detail" : (index == 2 ? "Mulai Plank" : "Selesaikan"),
+          style: TextStyle(
+            color: index == 0 ? Colors.white : (index == 2 ? Colors.white : Colors.black),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
                           ),
                         );
                       },
